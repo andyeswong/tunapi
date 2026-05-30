@@ -32,14 +32,15 @@ func getEnvOr(key, fallback string) string {
 }
 
 type agent struct {
-	id      string
-	token   string
-	name    string
-	server  string
-	conn    *websocket.Conn
-	streams map[string]*streamConn
+	id        string
+	token     string
+	name      string
+	server    string
+	conn      *websocket.Conn
+	writeMu   sync.Mutex // gorilla/websocket allows only one concurrent writer
+	streams   map[string]*streamConn
 	streamsMu sync.Mutex
-	done    chan struct{}
+	done      chan struct{}
 }
 
 type streamConn struct {
@@ -238,13 +239,31 @@ func (a *agent) openStream(p openStreamPayload) {
 	go a.copyStreamToWS(sc)
 }
 
+// hopByHopHeaders are connection-level headers that must NOT be forwarded to the
+// local service. Forwarding the inbound "Connection: keep-alive" is what kept the
+// upstream socket open on Windows, so copyStreamToWS never saw EOF and the tunnel
+// stalled. We strip them and force "Connection: close" below.
+var hopByHopHeaders = map[string]bool{
+	"host":              true, // set explicitly from the route host
+	"content-length":    true, // recomputed from the decoded body
+	"connection":        true,
+	"keep-alive":        true,
+	"proxy-connection":  true,
+	"transfer-encoding": true,
+	"upgrade":           true,
+	"te":                true,
+	"trailer":           true,
+}
+
 func (a *agent) buildHTTPRequest(method, path, host string, headers map[string]string, bodyB64 string) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("%s %s HTTP/1.1\r\n", method, path))
 	sb.WriteString(fmt.Sprintf("Host: %s\r\n", host))
+	// Force the upstream to close after responding so the agent receives a clean
+	// EOF that signals end-of-response (fixes the stalled-tunnel / EOF bug).
+	sb.WriteString("Connection: close\r\n")
 	for k, v := range headers {
-		// Skip Host as we already set it above; skip connection-level headers
-		if k == "Host" || k == "Content-Length" {
+		if hopByHopHeaders[strings.ToLower(k)] {
 			continue
 		}
 		sb.WriteString(fmt.Sprintf("%s: %s\r\n", k, v))
@@ -288,7 +307,10 @@ func (a *agent) sendMsg(typ string, data interface{}) {
 	}
 	m := wsMessage{Type: typ, Data: raw}
 	msg, _ := json.Marshal(m)
-	if err := a.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+	a.writeMu.Lock()
+	err := a.conn.WriteMessage(websocket.TextMessage, msg)
+	a.writeMu.Unlock()
+	if err != nil {
 		log.Printf("write error: %v", err)
 	}
 }

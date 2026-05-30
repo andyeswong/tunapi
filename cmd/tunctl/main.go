@@ -66,8 +66,7 @@ Usage:
 
 Environment:
   TUNAPI_URL      default: http://127.0.0.1:8443
-  TUNAPI_SECRET   secret for protected endpoints
-`)
+  TUNAPI_SECRET   secret for protected endpoints`)
 }
 
 func loadDefaults() (string, string) {
