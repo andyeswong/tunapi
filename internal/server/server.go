@@ -47,6 +47,7 @@ func newRouter(h *handlers.Handlers, secret string) *http.ServeMux {
 	// Public endpoints
 	mux.HandleFunc("/health", h.Health)
 	mux.HandleFunc("/schema", h.Schema)
+	mux.HandleFunc("/api/v1/schema", h.SchemaV1) // detailed, AI-agent-oriented reference
 	// Agent WebSocket connect: authenticated by the agent's own token, not the admin secret.
 	mux.HandleFunc("/agent/connect", h.Hub.HandleConnect)
 
