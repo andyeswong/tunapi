@@ -1,6 +1,5 @@
 # Build artifacts
 /tunapi
-tunapi
 tunapi-new
 tunapi-linux-amd64
 tunapi-darwin-amd64
